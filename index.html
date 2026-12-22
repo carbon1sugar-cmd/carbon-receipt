@@ -24,6 +24,7 @@ button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 <body>
 <main>
 <h1>レシート印刷</h1>
+<div id="lv" style="display:flex;gap:6px;margin:4px 0"><span style="align-self:center;font-size:15px;white-space:nowrap">印字の濃さ</span><select id="dark" style="font:inherit;font-size:17px;flex:1;min-height:44px;border-radius:10px;padding:0 8px"><option value="0">普通</option><option value="1">濃い</option><option value="2">もっと濃い</option></select></div>
 <button id="go">🖨 プリンターにつないで印刷</button>
 <div id="msg"></div>
 <img id="img" alt="印刷するレシート">
@@ -36,6 +37,8 @@ const $=id=>document.getElementById(id);
 const msg=(t,c)=>{$('msg').textContent=t;$('msg').style.color=c||''};
 const yen=n=>'¥'+Number(n).toLocaleString('ja-JP');
 let D=null, canvas=null, ch=null, dev=null;
+let LV=1;try{const v=localStorage.getItem('cs_dark');if(v!==null)LV=+v}catch(e){}
+$('dark').value=String(LV);
 
 const decode=()=>{
  const h=(location.hash||'').replace(/^#r/,'');
@@ -46,7 +49,7 @@ const decode=()=>{
 const W=384,P=10,F='"Hiragino Sans","Noto Sans JP",sans-serif';
 const build=(ctx,draw,d)=>{
  let y=8;
- const font=(s,b)=>ctx.font=(b?'700 ':'400 ')+s+'px '+F;
+ const font=(s,b)=>ctx.font=((b||LV>=1)?'700 ':'400 ')+s+'px '+F;
  const wrap=(s,w)=>{const out=[];let cur='';for(const c of String(s)){if(ctx.measureText(cur+c).width>w&&cur){out.push(cur);cur=c}else cur+=c}out.push(cur);return out};
  const L=(s,size,o={})=>{font(size,o.b);for(const ln of wrap(s,W-2*P)){y+=size+6;if(draw){ctx.textAlign=o.a||'left';ctx.fillText(ln,o.a==='center'?W/2:P,y)}}};
  const LR=(l,r,size,b)=>{font(size,b);const rw=ctx.measureText(r).width;const ls=wrap(l,W-2*P-rw-10);ls.forEach((ln,i)=>{y+=size+6;if(draw){ctx.textAlign='left';ctx.fillText(ln,P,y);if(i===ls.length-1){ctx.textAlign='right';ctx.fillText(r,W-P,y)}}})};
@@ -71,10 +74,12 @@ const build=(ctx,draw,d)=>{
 D=decode();
 if(!D){msg('レシートが受け取れていません。予約管理CARBONの「プリンターで印刷」から開いてください。','#b91c1c');$('go').disabled=true}
 else{
- const c=document.createElement('canvas');c.width=W;c.height=6000;
+ const draw=()=>{const c=document.createElement('canvas');c.width=W;c.height=6000;
  const h=build(c.getContext('2d'),false,D);c.height=h;
  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,W,h);ctx.fillStyle='#000';ctx.strokeStyle='#000';
- build(ctx,true,D);canvas=c;$('img').src=c.toDataURL('image/png');
+ build(ctx,true,D);canvas=c;$('img').src=c.toDataURL('image/png')};
+ draw();
+ $('dark').addEventListener('change',()=>{LV=+$('dark').value;try{localStorage.setItem('cs_dark',String(LV))}catch(e){}draw()});
  if(!navigator.bluetooth){msg('このブラウザではプリンターにつなげません。iPhone・iPadはBluefy、パソコンはChromeで開いてください。','#b91c1c');$('go').disabled=true}
 }
 
@@ -91,8 +96,9 @@ $('go').addEventListener('click',async()=>{
   if(!ch||!dev.gatt.connected){msg('つないでいます…');const g=await dev.gatt.connect();ch=await (await g.getPrimaryService(SVC)).getCharacteristic(WR)}
   msg('印刷しています…');
   const Wd=canvas.width,H=canvas.height,img=canvas.getContext('2d').getImageData(0,0,Wd,H).data;
-  await send(0xA4,[0x35],30);await send(0xAF,[0x00,0x80],40);await send(0xBE,[0x00],40);
-  for(let y=0;y<H;y++){const r=new Array(48).fill(0);for(let x=0;x<Wd&&x<384;x++){const i=(y*Wd+x)*4;if(img[i]*0.3+img[i+1]*0.59+img[i+2]*0.11<128)r[x>>3]|=1<<(x&7)}await send(0xA2,r,20)}
+  const EN=[[0x00,0x80],[0x00,0xC0],[0xFF,0xFF]][LV]||[0x00,0xC0],RD=[20,25,35][LV]||25;
+  await send(0xA4,[0x35],30);await send(0xAF,EN,40);await send(0xBE,[0x01],40);
+  for(let y=0;y<H;y++){const r=new Array(48).fill(0);for(let x=0;x<Wd&&x<384;x++){const i=(y*Wd+x)*4;if(img[i]*0.3+img[i+1]*0.59+img[i+2]*0.11<128)r[x>>3]|=1<<(x&7)}await send(0xA2,r,RD)}
   await send(0xA1,[0x60,0x00],60);
   msg('印刷しました。もう1枚出すときは、もう一度押してください。','#166534');
  }catch(e){msg('印刷できませんでした：'+(e&&e.message?e.message:e),'#b91c1c');ch=null}
