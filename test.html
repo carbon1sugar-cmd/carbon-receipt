@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>新しいプリンターの試し印刷</title>
+<meta name="claude:search" content="Bluetoothのレシートプリンターにブラウザからつないで、試しに日本語を印刷するページ。ボタンを押してプリンターを選ぶと、つながった機器の情報が記録に出る。プリンター接続テスト。">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#141110);--ink:light-dark(#1b1410,#f3ede8);--sub:light-dark(#6d625b,#b3a79f);--line:light-dark(#e4ddd7,#3a322d);--ac:light-dark(#7a4a2a,#d79a6c);--acink:light-dark(#fff,#1b1410)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hiragino Sans","Noto Sans JP",system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:24px;line-height:1.2;margin:6px 0 12px}
+button{font:inherit;font-size:19px;width:100%;min-height:60px;border-radius:12px;border:1px solid var(--ac);background:var(--ac);color:var(--acink);font-weight:700;margin:6px 0;cursor:pointer}
+button:disabled{opacity:.45}
+button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+#msg{min-height:24px;font-size:15px;margin:8px 0;font-weight:700}
+#log{white-space:pre-wrap;font:13px/1.5 ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:10px;padding:10px;min-height:80px;overflow-wrap:anywhere}
+.sub{color:var(--sub);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>新しいプリンターの試し印刷</h1>
+<p class="sub">パソコンかAndroidのChromeで開いてください。押すとプリンターの一覧が出るので、新しいプリンターを選んでください。</p>
+<button id="go">🖨 つないで試し印刷</button>
+<div id="msg"></div>
+<p class="sub">下の記録をそのまま写真に撮って送ってください。</p>
+<div id="log"></div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id);
+const msg=(t,c)=>{$('msg').textContent=t;$('msg').style.color=c||''};
+const log=t=>{$('log').textContent+=t+'\n'};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const SVCS=['000018f0-0000-1000-8000-00805f9b34fb','e7810a71-73ae-499d-8c15-faa9aef0c3f2','49535343-fe7d-4ae5-8fa9-9fafd205e455','0000ff00-0000-1000-8000-00805f9b34fb','0000ffe0-0000-1000-8000-00805f9b34fb','0000ae30-0000-1000-8000-00805f9b34fb','0000fee7-0000-1000-8000-00805f9b34fb'];
+
+const testImage=()=>{
+ const W=384,H=150,c=document.createElement('canvas');c.width=W;c.height=H;
+ const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,H);x.fillStyle='#000';
+ x.textAlign='center';x.font='700 30px "Hiragino Sans","Noto Sans JP",sans-serif';x.fillText('テスト印刷',W/2,45);
+ x.font='700 22px "Hiragino Sans","Noto Sans JP",sans-serif';x.fillText('CARBONSUGAR上野',W/2,85);
+ x.fillText('日本語も出ればOK',W/2,120);
+ const d=x.getImageData(0,0,W,H).data,bw=W/8,out=[0x1D,0x76,0x30,0x00,bw&255,bw>>8,H&255,H>>8];
+ for(let y=0;y<H;y++)for(let b=0;b<bw;b++){let v=0;for(let k=0;k<8;k++){const i=(y*W+b*8+k)*4;if(d[i]*0.3+d[i+1]*0.59+d[i+2]*0.11<160)v|=0x80>>k}out.push(v)}
+ return out;
+};
+
+$('go').addEventListener('click',async()=>{
+ if(!navigator.bluetooth){msg('このブラウザではプリンターにつなげません。パソコンかAndroidのChromeで開いてください。','#b91c1c');return}
+ $('go').disabled=true;$('log').textContent='';
+ try{
+  msg('プリンターを選んでください…');
+  const dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SVCS});
+  log('名前: '+(dev.name||'(名前なし)'));
+  msg('つないでいます…');
+  const g=await dev.gatt.connect();
+  let ch=null;
+  const svcs=await g.getPrimaryServices();
+  for(const s of svcs){
+   log('サービス: '+s.uuid);
+   let cs=[];try{cs=await s.getCharacteristics()}catch(e){log('  (読めない)')}
+   for(const c of cs){
+    const p=c.properties,f=[p.write?'書込':'',p.writeWithoutResponse?'書込(応答なし)':'',p.notify?'通知':'',p.read?'読込':''].filter(Boolean).join(' ');
+    log('  特性: '+c.uuid+' ['+f+']');
+    if(!ch&&(p.write||p.writeWithoutResponse))ch=c;
+   }
+  }
+  if(!ch){msg('印刷に使える入口が見つかりませんでした。記録の写真を送ってください。','#b91c1c');$('go').disabled=false;return}
+  log('使う入口: '+ch.uuid);
+  msg('印刷しています…');
+  const enc=s=>Array.from(s,c=>c.charCodeAt(0));
+  const data=[0x1B,0x40,0x1B,0x61,0x01,...enc('PRINT TEST OK\n'),...testImage(),...enc('\n\n\n\n')];
+  const wr=async b=>{if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse){await ch.writeValueWithoutResponse(b);await wait(15)}else await ch.writeValue(b)};
+  for(let i=0;i<data.length;i+=20)await wr(new Uint8Array(data.slice(i,i+20)));
+  log('送った量: '+data.length+'バイト');
+  msg('送りました。紙に「テスト印刷」と日本語が出たか確かめてください。','#166534');
+ }catch(e){msg('止まりました：'+(e&&e.message?e.message:e),'#b91c1c');log('エラー: '+(e&&e.message?e.message:e))}
+ $('go').disabled=false;
+});
+}
+</script>
+</body>
+</html>
