@@ -120,7 +120,7 @@ $('go').addEventListener('click',async()=>{
  if(!navigator.bluetooth){msg('このブラウザはプリンターにつなげません。AndroidとパソコンはChrome、iPhone・iPadはBluefyで開いてください。','#b91c1c');return}
  $('go').disabled=true;
  try{
-  if(!dev){msg('プリンターを選んでください（X5h／PT210）…');const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);dev=await navigator.bluetooth.requestDevice(ios?{acceptAllDevices:true,optionalServices:OPT}:{filters:[{namePrefix:'X5'},{namePrefix:'X6'},{namePrefix:'PT'},{services:[SVC]}],optionalServices:OPT})}
+  if(!dev){msg('プリンターを選んでください（PT210 または X5h）…');dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:OPT})}
   if(!ch||!dev.gatt.connected)await connect();
   msg('印刷しています…');
   if(kind==='esc'){await printEsc()}
