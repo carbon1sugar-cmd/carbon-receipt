@@ -28,7 +28,7 @@ button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 <button id="go">🖨 プリンターにつないで印刷</button>
 <div id="msg"></div>
 <img id="img" alt="印刷するレシート">
-<p class="sub">押すとプリンターの一覧が出るので「X5h」を選んでください。AndroidとパソコンはChrome、iPhone・iPadはBluefyで開いてください。</p>
+<p class="sub">押すとプリンターの一覧が出るので「X5h」か「PT210」を選んでください。AndroidとパソコンはChrome、iPhone・iPadはBluefyで開いてください。</p>
 </main>
 <script>
 {
@@ -88,18 +88,49 @@ const pkt=(cmd,p)=>new Uint8Array([0x51,0x78,cmd,0x00,p.length&0xFF,(p.length>>8
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const send=async(cmd,p,ms)=>{const d=pkt(cmd,p);if(ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(d);else await ch.writeValue(d);await wait(ms)};
 
+const ESC_LIST=[['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'],['000018f0-0000-1000-8000-00805f9b34fb','00002af1-0000-1000-8000-00805f9b34fb'],['0000ff00-0000-1000-8000-00805f9b34fb','0000ff02-0000-1000-8000-00805f9b34fb'],['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f']];
+const OPT=[SVC,...ESC_LIST.map(x=>x[0])];
+let kind='',CH=180;
+const wrEsc=async b=>{
+ for(let i=0;i<b.length;){
+  const part=b.subarray(i,i+CH);
+  try{if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part)}
+  catch(e){if(CH>20){CH=20;continue}throw e}
+  i+=part.length;await wait(CH>20?25:15);
+ }
+};
+const printEsc=async()=>{
+ const Wd=canvas.width,H=canvas.height,img=canvas.getContext('2d').getImageData(0,0,Wd,H).data,bw=48,TH=[128,160,190][LV]||160;
+ await wrEsc(new Uint8Array([0x1B,0x40]));
+ for(let y0=0;y0<H;y0+=24){
+  const h=Math.min(24,H-y0),out=new Uint8Array(8+bw*h);out.set([0x1D,0x76,0x30,0x00,bw,0,h,0]);
+  for(let y=0;y<h;y++)for(let x=0;x<Wd&&x<384;x++){const i=((y0+y)*Wd+x)*4;if(img[i]*0.3+img[i+1]*0.59+img[i+2]*0.11<TH)out[8+y*bw+(x>>3)]|=0x80>>(x&7)}
+  await wrEsc(out);
+ }
+ await wrEsc(new Uint8Array([0x1B,0x64,0x04]));
+};
+const connect=async()=>{
+ msg('つないでいます…');const g=await dev.gatt.connect();
+ try{ch=await (await g.getPrimaryService(SVC)).getCharacteristic(WR);kind='x5h';return}catch(e){}
+ for(const [s,c] of ESC_LIST){try{ch=await (await g.getPrimaryService(s)).getCharacteristic(c);kind='esc';CH=180;return}catch(e){}}
+ throw new Error('このプリンターの印刷の入口が見つかりませんでした');
+};
+
 $('go').addEventListener('click',async()=>{
  if(!navigator.bluetooth){msg('このブラウザはプリンターにつなげません。AndroidとパソコンはChrome、iPhone・iPadはBluefyで開いてください。','#b91c1c');return}
  $('go').disabled=true;
  try{
-  if(!dev){msg('プリンターを選んでください（X5h）…');const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);dev=await navigator.bluetooth.requestDevice(ios?{acceptAllDevices:true,optionalServices:[SVC]}:{filters:[{namePrefix:'X5'},{namePrefix:'X6'},{services:[SVC]}],optionalServices:[SVC]})}
-  if(!ch||!dev.gatt.connected){msg('つないでいます…');const g=await dev.gatt.connect();ch=await (await g.getPrimaryService(SVC)).getCharacteristic(WR)}
+  if(!dev){msg('プリンターを選んでください（X5h／PT210）…');const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);dev=await navigator.bluetooth.requestDevice(ios?{acceptAllDevices:true,optionalServices:OPT}:{filters:[{namePrefix:'X5'},{namePrefix:'X6'},{namePrefix:'PT'},{services:[SVC]}],optionalServices:OPT})}
+  if(!ch||!dev.gatt.connected)await connect();
   msg('印刷しています…');
+  if(kind==='esc'){await printEsc()}
+  else{
   const Wd=canvas.width,H=canvas.height,img=canvas.getContext('2d').getImageData(0,0,Wd,H).data;
   const EN=[[0x00,0x80],[0x00,0xC0],[0xFF,0xFF]][LV]||[0x00,0xC0],RD=[20,25,35][LV]||25;
   await send(0xA4,[0x35],30);await send(0xAF,EN,40);await send(0xBE,[0x01],40);
   for(let y=0;y<H;y++){const r=new Array(48).fill(0);for(let x=0;x<Wd&&x<384;x++){const i=(y*Wd+x)*4;if(img[i]*0.3+img[i+1]*0.59+img[i+2]*0.11<128)r[x>>3]|=1<<(x&7)}await send(0xA2,r,RD)}
   await send(0xA1,[0x60,0x00],60);
+  }
   msg('印刷しました。もう1枚出すときは、もう一度押してください。','#166534');
  }catch(e){msg('印刷できませんでした：'+(e&&e.message?e.message:e),'#b91c1c');ch=null}
  $('go').disabled=false;
