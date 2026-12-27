@@ -28,6 +28,7 @@ button:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
 <button id="go">🖨 プリンターにつないで印刷</button>
 <div id="msg"></div>
 <img id="img" alt="印刷するレシート">
+<p class="sub" style="font-size:13px">版：12月27日-2</p>
 <p class="sub">押すとプリンターの一覧が出るので「X5h」か「PT210」を選んでください。AndroidとパソコンはChrome、iPhone・iPadはBluefyで開いてください。</p>
 </main>
 <script>
@@ -96,11 +97,10 @@ const wrEsc=async b=>{
  for(let i=0;i<b.length;){
   const part=b.subarray(i,i+CH);
   try{
-   if(IOS&&ch.properties.write){if(ch.writeValueWithResponse)await ch.writeValueWithResponse(part);else await ch.writeValue(part)}
-   else if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part)
+   if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part)
   }
   catch(e){if(CH>20){CH=20;continue}throw e}
-  i+=part.length;await wait(IOS?5:(CH>20?25:15));
+  i+=part.length;await wait(IOS?20:(CH>20?25:15));
  }
 };
 const printEsc=async()=>{
@@ -126,6 +126,7 @@ $('go').addEventListener('click',async()=>{
  try{
   if(!dev){msg('プリンターを選んでください（PT210 または X5h）…');dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:OPT})}
   if(!ch||!dev.gatt.connected)await connect();
+  if(IOS)CH=20;
   msg('印刷しています…');
   if(kind==='esc'){await printEsc()}
   else{
