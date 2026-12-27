@@ -91,12 +91,16 @@ const send=async(cmd,p,ms)=>{const d=pkt(cmd,p);if(ch.writeValueWithoutResponse)
 const ESC_LIST=[['49535343-fe7d-4ae5-8fa9-9fafd205e455','49535343-8841-43f4-a8d4-ecbe34729bb3'],['000018f0-0000-1000-8000-00805f9b34fb','00002af1-0000-1000-8000-00805f9b34fb'],['0000ff00-0000-1000-8000-00805f9b34fb','0000ff02-0000-1000-8000-00805f9b34fb'],['e7810a71-73ae-499d-8c15-faa9aef0c3f2','bef8d6c9-9c21-4c9e-b632-bd58c1009f9f']];
 const OPT=[SVC,...ESC_LIST.map(x=>x[0])];
 let kind='',CH=180;
+const IOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const wrEsc=async b=>{
  for(let i=0;i<b.length;){
   const part=b.subarray(i,i+CH);
-  try{if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part)}
+  try{
+   if(IOS&&ch.properties.write){if(ch.writeValueWithResponse)await ch.writeValueWithResponse(part);else await ch.writeValue(part)}
+   else if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part)
+  }
   catch(e){if(CH>20){CH=20;continue}throw e}
-  i+=part.length;await wait(CH>20?25:15);
+  i+=part.length;await wait(IOS?5:(CH>20?25:15));
  }
 };
 const printEsc=async()=>{
@@ -105,7 +109,7 @@ const printEsc=async()=>{
  for(let y0=0;y0<H;y0+=24){
   const h=Math.min(24,H-y0),out=new Uint8Array(8+bw*h);out.set([0x1D,0x76,0x30,0x00,bw,0,h,0]);
   for(let y=0;y<h;y++)for(let x=0;x<Wd&&x<384;x++){const i=((y0+y)*Wd+x)*4;if(img[i]*0.3+img[i+1]*0.59+img[i+2]*0.11<TH)out[8+y*bw+(x>>3)]|=0x80>>(x&7)}
-  await wrEsc(out);
+  await wrEsc(out);if(IOS)await wait(30);
  }
  await wrEsc(new Uint8Array([0x1B,0x64,0x04]));
 };
